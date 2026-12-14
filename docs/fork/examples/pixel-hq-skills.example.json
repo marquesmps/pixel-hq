@@ -1,0 +1,7 @@
+{
+  "skills": {
+    "product-owner": { "name": "Product Owner", "role": "Backlog", "short": "PO", "color": "#cba6f7" },
+    "data-analyst": { "name": "Data Analyst", "role": "Analysis", "short": "DA", "color": "#94e2d5" },
+    "code-review": { "name": "Reviewer", "role": "Code Review", "short": "CR", "color": "#f9e2af" }
+  }
+}

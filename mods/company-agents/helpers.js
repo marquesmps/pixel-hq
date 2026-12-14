@@ -144,7 +144,8 @@ export function activityAll(all, placed = null) {
     const kids = collectKids(k.address, 1, new Set([k.address]));
     const interns = [
       ...kids,
-      ...Array.from({ length: Math.min(n(labels["agent.threads"]), 50) }, () => ({ status: "working", species: speciesOf(progOf(k)) })),
+      // agent.thread_types is positional (claude-activity.py): intern i has type i, empty when unknown.
+      ...Array.from({ length: Math.min(n(labels["agent.threads"]), 50) }, (_, i) => ({ status: "working", species: speciesOf(progOf(k)), type: String(labels["agent.thread_types"] ?? "").split(",")[i] || null })),
     ];
     const jobs = Math.min(n(labels["agent.jobs"]), 99);
     const aged = String(labels["agent.jobs_started"] ?? "").split(",").filter((t) => { const ms = Number(t); return ms > 0 && now - ms > 60000; }).length;

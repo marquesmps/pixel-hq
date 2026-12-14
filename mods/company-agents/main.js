@@ -13,6 +13,7 @@ import { snapshot, clashes, hire, agentTaskArgv } from "./crew.js";
 import { openFigures, find, box, narrow, toggleSidebar, leadPanes, title, RANK, kidStatus, sortOf, SECTION, SECTION_STATUS, activityAll, blockedSubAgents, dayKey, freshDay, duration, modelOf, vitalsTip, vitalsBars, progOf, CODEX_VITALS_PY, agyTranscriptVitals } from "./helpers.js";
 import { setupOpenCode, setupOpenCodeHp, setupHermes, announceHermes, setupClaude, setupAntigravity, setupCodex } from "./integrations.js";
 import { openHire, doHire } from "./hire.js";
+import { parseSkills, resolveSkill, clip, typeTag } from "./skills.js";
 import { sortMenu, needsYou, workloadView, workloadHeight, todayView, changelog } from "./dialogs.js";
 
 // The figure editor, as a dialog; `space` opens it on that space's pick.
@@ -56,6 +57,17 @@ export default class Agents extends View {
     });
     loadNames(cx);
     cx.timer.every(3000, loadNames);
+    // How loaded skills show (persona name, role, colour): the person's own file, shared with company-pane.
+    const skillsFile = `${appHome()}/pixel-hq-skills.json`;
+    const loadSkills = (cx) => cx.spawn(async (cx) => {
+      const raw = await readTextFile(skillsFile).catch(() => null);
+      if (raw === this.skillsRaw) return;
+      this.skillsRaw = raw;
+      setShared("pixel-hq.skills", raw ? parseSkills(raw) : {});
+      cx.notify();
+    });
+    loadSkills(cx);
+    cx.timer.every(3000, loadSkills);
     this.folded = new Set();
     // Made here, not in the task below: an input state created inside a task is released when it ends.
     const sessionSearch = InputState.new({ placeholder: "Find a session" });
@@ -730,6 +742,9 @@ export default class Agents extends View {
     let list = agents();
     const everyone = list;
     const all = terminals();
+    // Each terminal's labels, for the skill its agent has loaded (agent.skill).
+    const labelsOf = new Map(all.map((k) => [k.address, k.labels ?? {}]));
+    const skillCfg = shared("pixel-hq.skills") ?? {};
     const placed = new Set(everyone.map((a) => a.address));
     const blockedAll = [...list.filter((a) => a.status === "blocked"), ...blockedSubAgents(all, everyone)];
     const liveSubs = all.filter((k) => k.state === "live" && Boolean(k.parent) && !placed.has(k.address));
@@ -1065,7 +1080,10 @@ export default class Agents extends View {
       const pace = 1 + Math.min(1, 0.25 * (act.interns.length + act.jobs));
       const modelTxt = ctx ? modelOf(ctx) : "";
       const more = detail.get(a.address);
-      const text = (shared("pixel-hq.names") ?? {})[a.pane]?.name ?? more ?? a.space_name ?? label(a);
+      // The loaded skill: a persona (listed in pixel-hq-skills.json) names and colours the desk; a manual rename still wins.
+      const sk = resolveSkill(labelsOf.get(a.address)?.["agent.skill"], skillCfg);
+      const persona = sk?.kind === "persona" ? sk : null;
+      const text = (shared("pixel-hq.names") ?? {})[a.pane]?.name ?? persona?.name ?? more ?? a.space_name ?? label(a);
       // The desk's branch (its own worktree, ideally) and whether another desk is about to step on it.
       const branch = paneBy.get(a.pane)?.branch ?? null;
       const cl = this.clash.get(a.address) ?? null;
@@ -1114,6 +1132,12 @@ export default class Agents extends View {
         .when(Boolean(cl), (el) => el.child(div().absolute().left(petW - kk(8)).top(-kk(26)).w(kk(12)).h(kk(18))
           .children([[6, 0, 6, 4], [3, 4, 6, 4], [0, 8, 10, 4], [4, 12, 5, 4], [2, 16, 4, 2]].map(([x, y, w, h]) => div().absolute().left(kk(x)).top(kk(y)).w(kk(w)).h(kk(h)).bg(cl.kind === "file" ? "#ff5370" : "#f9b84a")))
           .loop("opacity", { from: 0.25, to: 1, period: 520, easing: "ease-in-out" })))
+        // The loaded skill, pinned above the pet: the persona's short tag in its colour, else the skill's name in grey.
+        .when(Boolean(sk), (el) => el.child(div().absolute().left(-kk(10)).w(petW + kk(20)).top(-kk(30)).flex().flex_col().items_center()
+          .child(div().h(Math.max(12, kk(14))).px(Math.max(3, kk(4))).flex().items_center().font_family(monoF).font_bold()
+            .text_size(Math.max(8, kk(10))).bg(persona ? persona.color : "#313244").text_color(persona ? "#11111b" : "#bac2de")
+            .child(persona ? `◆ ${persona.short}` : `◆ ${clip(sk.base, 11)}`))
+          .child(div().w(Math.max(1, kk(2))).h(kk(8)).bg(persona ? persona.color : "#585b70"))))
         .child(div().id(`walker-${a.address}`).absolute()
           .left(away ? dx : 0).top(away ? dy : 0)
           // Glide out and back, but not while it is being dragged, so it follows the pointer exactly.
@@ -1172,6 +1196,10 @@ export default class Agents extends View {
           const top = PET * 0.84 + kk(22) - ih, badgeH = Math.min(ih, Math.max(12, kk(13))), shown = act.interns.slice(0, 3), extra = act.interns.length - shown.length;
           return el
             .children(shown.map((it, j) => div().absolute().left(baseX + j * step).top(top).child(duckMood(mood(it.status, 0), ih, { species: it.species }))))
+            // Each typed intern's sub-agent type, as a tiny tag on its body (the full type on hover).
+            .children(shown.flatMap((it, j) => it.type && !it.address ? [div().absolute().left(baseX + j * step + roomW).top(top + ih - Math.max(8, kk(9)))
+              .w(bodyW).h(Math.max(8, kk(9))).flex().items_center().justify_center().bg("#0f111acc")
+              .text_size(Math.max(6, kk(7))).font_family(monoF).text_color("#cdd6f4").tooltip(`${it.type} sub-agent`).child(typeTag(it.type))] : []))
             .children(shown.flatMap((it, j) => it.address ? [div()
               .id(`intern-${a.address}-${it.address}`)
               .absolute()
@@ -1248,11 +1276,11 @@ export default class Agents extends View {
         })
         .on_mouse_up("left", (_e, cx) => endDrag(cx))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openFigures(a.space_name); })
-        .tooltip(`${a.program?.name ?? ""} · ${isUrge ? `idle for ${duration(waited)} · click to focus` : isSnooze ? `snoozing (${duration(waited)}) · click to focus` : a.status} · ${text}${allSpaces && a.space_name && text !== a.space_name ? ` [${a.space_name}]` : ""}${branch ? ` · ${branch}` : ""}${clTip ? ` · ${clTip}` : ""}${ctx ? ` · ${vitalsTip(ctx)}` : ""}${act.interns.length ? ` · ${act.interns.length} sub-agent${act.interns.length > 1 ? "s" : ""}` : ""}${act.jobs ? ` · ${act.jobs} shell job${act.jobs > 1 ? "s" : ""}${act.long ? ` (${act.long} over a minute)` : ""}` : ""} · drag to move`)
+        .tooltip(`${a.program?.name ?? ""}${sk ? ` · skill ${sk.skill}` : ""} · ${isUrge ? `idle for ${duration(waited)} · click to focus` : isSnooze ? `snoozing (${duration(waited)}) · click to focus` : a.status} · ${text}${allSpaces && a.space_name && text !== a.space_name ? ` [${a.space_name}]` : ""}${branch ? ` · ${branch}` : ""}${clTip ? ` · ${clTip}` : ""}${ctx ? ` · ${vitalsTip(ctx)}` : ""}${act.interns.length ? ` · ${act.interns.length} sub-agent${act.interns.length > 1 ? "s" : ""}` : ""}${act.jobs ? ` · ${act.jobs} shell job${act.jobs > 1 ? "s" : ""}${act.long ? ` (${act.long} over a minute)` : ""}` : ""} · drag to move`)
         .child(seat)
         .child(div().mt(6).max_w(Math.max(petW + 22, cellW - 4)).px(5).h(15).flex().items_center()
-          .bg(this.hint?.addr === a.address ? "#cba6f7" : cl ? (cl.kind === "file" ? "#ff5370" : "#f9b84a") : a.focused || (q && hitOf(a)) ? "#f9e2af" : hot ? "#f38ba8" : isUrge ? "#fab387" : isSnooze ? "#45475a" : "#0f111acc")
-          .text_size(10.5).text_color(this.hint?.addr === a.address ? "#1e1233" : cl ? "#2a0f16" : a.focused || (q && hitOf(a)) ? "#2a1a14" : isUrge ? "#1e1e2e" : isSnooze ? "#cdd6f4" : "#ffffff").truncate()
+          .bg(this.hint?.addr === a.address ? "#cba6f7" : cl ? (cl.kind === "file" ? "#ff5370" : "#f9b84a") : a.focused || (q && hitOf(a)) ? "#f9e2af" : hot ? "#f38ba8" : isUrge ? "#fab387" : isSnooze ? "#45475a" : persona ? persona.color : "#0f111acc")
+          .text_size(10.5).text_color(this.hint?.addr === a.address ? "#1e1233" : cl ? "#2a0f16" : a.focused || (q && hitOf(a)) ? "#2a1a14" : isUrge ? "#1e1e2e" : isSnooze ? "#cdd6f4" : persona ? "#11111b" : "#ffffff").truncate()
           .child(this.hint?.addr === a.address ? this.hint.text : cl ? clText : `${text}${when && cellW >= 90 ? (isUrge ? ` · idle ${duration(waited)} ⏰` : isSnooze ? ` · zzz ${duration(waited)}` : ` · ${duration(waited)}`) : ""}`))
         .when(Boolean(branch) || Boolean(modelTxt), (el) => el.child(h_flex().mt(2).gap(3).items_center().max_w(Math.max(petW + 22, cellW - 4)).text_size(9.5)
           .when(Boolean(branch), (el) => el

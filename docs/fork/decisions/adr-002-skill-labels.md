@@ -1,0 +1,31 @@
+# ADR-002: Skill labels and the local skills config
+
+**Status:** Accepted · **Story:** PHQ-001
+
+## Context
+
+A Claude Code skill is instructions loaded into a running session, so Herdr cannot see it. Pixel HQ already learns about Claude Code activity through terminal labels written by `mods/company-agents/claude-activity.py` from Claude Code hooks (`agent.jobs`, `agent.threads`).
+
+We checked the hook payloads on Claude Code 2.x:
+- `PreToolUse` for the `Skill` tool carries `tool_input.skill` (for example `plugin:skill`).
+- A skill typed as a slash command does not go through the Skill tool. `UserPromptSubmit` carries the raw prompt (`/plugin:skill args`), along with built-ins such as `/clear` and background-task notifications.
+- `SubagentStart` carries `agent_id` and `agent_type`.
+
+The same skill can appear under several names (`product-owner:product-owner`, `anthropic-skills:product-owner`).
+
+## Decision
+
+1. **Two new labels**, written by `claude-activity.py`:
+   - `agent.skill`: the skill the session loaded last. It is set by `PreToolUse` `Skill`, and by a typed `/name` on `UserPromptSubmit` when `name` is namespaced (`plugin:skill`) or has a `SKILL.md` in the project's or the user's `.claude/skills/`. Built-ins never match. Values are limited to `[A-Za-z0-9._:/-]`, 80 characters at most. The label is removed on `SessionStart` (startup, resume, clear) and `SessionEnd`. It survives compaction.
+   - `agent.thread_types`: the types of running sub-agents, oldest first, comma-joined and **positional** (an empty slot for an untyped one), so intern *i* gets type *i*. Empty when no sub-agent has a type.
+2. **Installer fix:** `setup()` strips our entries from every event before adding rows, so an event can have several rows (`PreToolUse` now has `Bash` and `Skill`), and stale entries from older versions are removed.
+3. **Display config is local:** `~/.config/herdr-app/pixel-hq-skills.json`, `{"skills": {"<name>": {"name", "role", "short", "color"}}}`, polled every 3 s by company-agents and shared as `pixel-hq.skills`. An entry needs a `name` and a `#rrggbb` colour. A broken file counts as empty. A label matches an entry by its full name, then by the part after the last colon.
+4. **Precedence** for a desk's name and role: a manual rename from the pane header (`pixel-hq-names.json`) wins over a persona, which wins over the defaults. A status colour (focused, blocked, clash, idle) still wins over the persona's nameplate colour.
+5. **`skills.js`** is copied in company-agents and company-pane (mods cannot import each other), like `duck.js`. A test keeps the two copies identical.
+6. **Interns show a 2-3 letter type tag** (`GP`, `QR`) with the full type on hover, because interns are about 15 px wide and full names would overlap.
+
+## Consequences
+
+- Only Claude Code sets `agent.skill`. Other agents could write the same label later.
+- Only the most recent skill is shown. A session that loads several skills shows the last one.
+- Upstream merges may conflict in `company-agents/main.js` and `company-pane/main.js`; the changes are kept to a few touch points.

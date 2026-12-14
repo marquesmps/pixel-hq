@@ -1,7 +1,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, InputState, Input } from "gpui-base";
-import { panes, props, run, theme, home, layout, shared, setShared, appHome, readTextFile, writeTextFile } from "herdr";
+import { panes, terminals, props, run, theme, home, layout, shared, setShared, appHome, readTextFile, writeTextFile } from "herdr";
 import { agentOf, duckMood, duckWidth, mood } from "./duck.js";
+import { resolveSkill, clip } from "./skills.js";
 
 const MONO = "JetBrains Mono";
 
@@ -113,7 +114,13 @@ export default class CompanyPane extends View {
           .children(box(t.raised, t.chrome, t.surface))
           .font_family(MONO).font_bold().text_size(11).text_color(t.muted).child(">_");
     const custom = (shared("pixel-hq.names") ?? {})[pane] ?? {};
-    const title = custom.name ?? ((((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name) || "shell");
+    // The skill this pane's agent loaded (agent.skill, from claude-activity.py). A persona listed in
+    // pixel-hq-skills.json (company-agents shares it) takes the name, role and colour; a manual rename still wins.
+    const sk = p.terminal ? resolveSkill(terminals().find((k) => k.address === p.terminal)?.labels?.["agent.skill"], shared("pixel-hq.skills") ?? {}) : null;
+    const persona = sk?.kind === "persona" ? sk : null;
+    const role = custom.role ?? persona?.role ?? ROLE(p);
+    const rc = persona?.color ?? "#89b4fa";
+    const title = custom.name ?? persona?.name ?? ((((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name) || "shell");
     const chip = (text, color, iconEl, raw) => h_flex().flex_none().gap(5).px(7).h(20).items_center().relative()
       .children(notch(color + "22", [0, 0, 0, 0]))
       .child(div().absolute().left(1).right(1).top(0).h(1).bg(color + "66"))
@@ -147,7 +154,7 @@ export default class CompanyPane extends View {
           .child(div().absolute().left(0).right(0).top(0).bottom(0).border_1().border_color(t.accent))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().font_family(MONO).text_size(11.5).text_color(t.foreground))
       : el.cursor_text().hover((s) => s.bg(t.hover)).tooltip("Click to rename")
-          .on_click((_e, cx) => { cx.stop_propagation(); this.start(field, pane, field === "role" ? (custom.role ?? ROLE(p)) : title, cx); });
+          .on_click((_e, cx) => { cx.stop_propagation(); this.start(field, pane, field === "role" ? role : title, cx); });
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
@@ -165,13 +172,16 @@ export default class CompanyPane extends View {
       .child(h_flex().flex_none().gap(7).items_center()
         .child(edit("name", div().id(`pn-${pane}`).truncate().max_w(220).px(3).font_family(MONO).font_bold().text_size(12).text_color(t.foreground).child(title), 170))
         .child(edit("role", div().id(`pr-${pane}`).flex_none().px(6).h(18).flex().items_center().relative()
-          .children(notch("#89b4fa22", [0, 0, 0, 0]))
-          .child(div().absolute().left(1).right(1).top(0).h(1).bg("#89b4fa66"))
-          .child(div().absolute().left(1).right(1).bottom(0).h(1).bg("#89b4fa66"))
-          .child(div().absolute().left(0).top(1).bottom(1).w(1).bg("#89b4fa66"))
-          .child(div().absolute().right(0).top(1).bottom(1).w(1).bg("#89b4fa66"))
-          .font_family(MONO).font_bold().text_size(9.5).text_color("#b4befe")
-          .child((custom.role ?? ROLE(p)).toUpperCase()), 120)))
+          .children(notch(rc + "22", [0, 0, 0, 0]))
+          .child(div().absolute().left(1).right(1).top(0).h(1).bg(rc + "66"))
+          .child(div().absolute().left(1).right(1).bottom(0).h(1).bg(rc + "66"))
+          .child(div().absolute().left(0).top(1).bottom(1).w(1).bg(rc + "66"))
+          .child(div().absolute().right(0).top(1).bottom(1).w(1).bg(rc + "66"))
+          .font_family(MONO).font_bold().text_size(9.5).text_color(persona ? rc : "#b4befe")
+          .child(`${persona ? "◆ " : ""}${role.toUpperCase()}`), 120))
+        .when(Boolean(persona) && !custom.name && Boolean(p.program?.name), el => el.child(div().id(`pv-${pane}`).flex_none()
+          .font_family(MONO).text_size(10.5).text_color(t.dim).tooltip(`Skill ${sk.skill}`).child(`via ${p.program.name}`))))
+      .when(sk?.kind === "plain", el => el.child(chip(`◆ ${clip(sk.base, 18)}`, t.dim ?? "#9a8f86", null, true).id(`ps-${pane}`).h(18).tooltip(`Skill ${sk.skill}`)))
       .when(Boolean(termId), el => el.child(termId))
       .child(div().flex_1().truncate().font_family(MONO).text_size(11).text_color(t.dim).child(folder(p.cwd)))
       .when(Boolean(status), el => el.child(status))
