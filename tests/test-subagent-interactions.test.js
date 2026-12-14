@@ -194,7 +194,7 @@ function makeHarness(initial = {}) {
 
   const duck = new Function(...keys, `${duckSrc}\nreturn { agentOf, speciesOf, duckWidth, duckMood, mood, DUCK_CENTER, IDLE_SNOOZE, IDLE_URGE };`)(...vals);
   const helpers = new Function(...keys, "speciesOf", "mood", `${helpersSrc}\nreturn { openFigures, find, box, narrow, toggleSidebar, leadPanes, title, RANK, kidStatus, ancestorAgentOf, blockedSubAgents, sortOf, SECTION, SECTION_STATUS, activityAll, dayKey, freshDay, duration, modelOf, vitalsTip, vitalsBars, progOf, CODEX_VITALS_PY, agyTranscriptVitals };`)(...vals, duck.speciesOf, duck.mood);
-  const skills = new Function(`${skillsSrc}\nreturn { parseSkills, skillBase, resolveSkill, typeTag, clip };`)();
+  const skills = new Function(`${skillsSrc}\nreturn { parseSkills, skillBase, resolveSkill, typeTag, clip, skillTip };`)();
   const dialogs = new Function(...keys, ...Object.keys(duck), ...Object.keys(helpers), `${dialogsSrc}\nreturn { sortMenu, needsYou, workloadRows, workloadHeight, workloadView, todayView, changelog };`)(...vals, ...Object.values(duck), ...Object.values(helpers));
   const Agents = new Function(...keys, ...Object.keys(duck), ...Object.keys(helpers), ...Object.keys(dialogs), ...Object.keys(skills), `${mainSrc}\nreturn __default__;`)(...vals, ...Object.values(duck), ...Object.values(helpers), ...Object.values(dialogs), ...Object.values(skills));
   const WorkspaceStatus = new Function(...keys, `${statusSrc}\nreturn __default__;`)(...vals);
@@ -459,7 +459,7 @@ test("desks show the loaded skill: persona badge, name and nameplate colour; pla
     ],
     terminals: [
       { address: "t1", state: "live", status: "working", program: { key: "claude", name: "Claude Code" },
-        labels: { "agent.skill": "anthropic-skills:product-owner", "agent.threads": "2", "agent.thread_types": "general-purpose,quant-reviewer" } },
+        labels: { "agent.skill": "anthropic-skills:product-owner", "agent.skill_desc": "Turns ideas into stories.", "agent.threads": "2", "agent.thread_types": "general-purpose,quant-reviewer" } },
       { address: "t2", state: "live", status: "working", program: { key: "claude", name: "Claude Code" }, labels: { "agent.skill": "dumb-down:dumb-down" } },
     ],
     panes: [
@@ -481,6 +481,9 @@ test("desks show the loaded skill: persona badge, name and nameplate colour; pla
   assert.ok(all.some((n) => n.attrs.bg === "#cba6f7" && texts(n).some((s) => String(s).startsWith("Product Owner"))), "nameplate takes the persona colour");
   assert.ok(String(desk1.attrs.tooltip).includes("skill anthropic-skills:product-owner"), "desk tooltip names the skill");
   assert.ok(texts(desk1).includes("GP") && texts(desk1).includes("QR"), "interns carry their sub-agent type tags");
+  assert.equal(byId(tree, "skill-badge-t1").attrs.tooltip, "anthropic-skills:product-owner · Product Owner (Backlog) · Turns ideas into stories.",
+    "hovering the badge shows the full name, persona and description");
+  assert.equal(byId(tree, "skill-badge-t2").attrs.tooltip, "dumb-down:dumb-down", "a plain skill without a description shows its full name");
   assert.ok(texts(desk2).includes("◆ dumb-down"), "a plain skill shows its name in a grey badge");
   assert.ok(!texts(desk2).some((s) => String(s).startsWith("Product Owner")), "a plain skill does not rename the desk");
 });

@@ -10,6 +10,7 @@ runners and LEDs for shell commands and interns for sub-agents:
   agent.thread_types  their types (Claude Code's agent_type), oldest first, comma-joined
   agent.skill         the skill the session loaded last (Skill tool or a typed /skill),
                       until the session starts again, resumes, is cleared or ends
+  agent.skill_desc    that skill's SKILL.md description, one line, at most DESC_MAX chars
 
 Usage (from Claude Code hooks, JSON on stdin):
   claude-activity.py job-start | job-end | sub-start | sub-end | skill-set | turn-end | reset
@@ -20,6 +21,7 @@ Setup (merges into ~/.claude/settings.json, keeps your other hooks, backs it up 
   python3 claude-activity.py uninstall    remove only the hooks this script added
 """
 import fcntl
+import glob
 import json
 import os
 import re
@@ -32,12 +34,87 @@ STALE_JOB_MS = 2 * 3600 * 1000       # a command missing its end event is droppe
 STALE_SUB_MS = 6 * 3600 * 1000       # a sub-agent missing its stop event after 6h
 MAX_STARTED = 20
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
+DESC_MAX = 160
 
 
 def clean(value: object) -> str:
     """A skill or agent type as a label value: a plain name, or empty."""
     m = NAME_RE.fullmatch(str(value or "").strip())
     return m.group(0) if m else ""
+
+
+def skill_file(skill: str, cwd: object) -> str:
+    """The SKILL.md of a skill: the project's or the user's .claude/skills/<name>/, or an
+    installed plugin's skills/<name>/ (the plugin the name is namespaced with first, newest
+    first, deleted plugins in .trash skipped). Empty when none is found."""
+    plugin, _, base = skill.rpartition(":")
+    if not base or base in (".", "..") or "/" in base:
+        return ""
+    local = [os.path.join(str(cwd), ".claude", "skills", base, "SKILL.md")] if cwd else []
+    local.append(os.path.expanduser(f"~/.claude/skills/{base}/SKILL.md"))
+    local = [p for p in local if os.path.isfile(p)]
+    found = [p for p in glob.glob(os.path.expanduser(f"~/.claude/plugins/**/skills/{glob.escape(base)}/SKILL.md"), recursive=True)
+             if "/.trash/" not in p]
+    owner = plugin.split(":")[0]
+
+    def rank(p: str):
+        parts = p.split(os.sep)[:-3]  # the folders above skills/<name>/SKILL.md: the plugin's own
+        mine = bool(owner) and any(x == owner or x.startswith(owner + "~") for x in parts)
+        try:
+            age = -os.path.getmtime(p)
+        except OSError:
+            age = 0
+        return (0 if mine else 1, age)
+
+    plugins = sorted(found, key=rank)
+    ordered = plugins + local if plugin else local + plugins
+    return ordered[0] if ordered else ""
+
+
+def skill_description(path: str) -> str:
+    """The frontmatter `description:` of a SKILL.md on one line, cut to DESC_MAX chars."""
+    if not path:
+        return ""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            head = fh.read(16384).splitlines()
+    except OSError:
+        return ""
+    if not head or head[0].strip() != "---":
+        return ""
+    lines = []
+    for line in head[1:]:
+        if line.strip() == "---":
+            break
+        lines.append(line)
+    text = ""
+    for i, line in enumerate(lines):
+        if not line.startswith("description:"):
+            continue
+        value = line[len("description:"):].strip()
+        if value in ("|", ">", "|-", ">-", "|+", ">+"):  # a block: the indented lines after it
+            block = []
+            for nxt in lines[i + 1:]:
+                if nxt.strip() and not nxt.startswith((" ", "\t")):
+                    break
+                block.append(nxt.strip())
+            text = " ".join(block)
+        elif value.startswith('"') and value.endswith('"') and len(value) > 1:
+            try:
+                text = json.loads(value)
+            except ValueError:
+                text = value[1:-1]
+        elif value.startswith("'") and value.endswith("'") and len(value) > 1:
+            text = value[1:-1].replace("''", "'")
+        else:
+            text = value
+        break
+    text = " ".join(str(text).split())
+    if len(text) > DESC_MAX:
+        cut = text[:DESC_MAX - 1]
+        space = cut.rfind(" ")
+        text = (cut[:space] if space >= DESC_MAX * 3 // 4 else cut).rstrip(" ,.;:") + "…"
+    return text
 
 
 def typed_skill(prompt: object, cwd: object) -> str:
@@ -142,6 +219,7 @@ def main() -> None:
         subs = state.get("subs", {})
         types = state.get("types", {})  # agent_id -> agent_type, beside subs (which keeps start times)
         skill = state.get("skill", "")
+        desc = state.get("skill_desc", "")
         last = state.get("last")
 
         tool_id = str(payload.get("tool_use_id") or "")
@@ -162,12 +240,16 @@ def main() -> None:
             elif subs:  # no id given: retire the oldest
                 subs.pop(min(subs, key=subs.get))
         elif action == "skill-set":
-            skill = clean((payload.get("tool_input") or {}).get("skill")) or skill
+            loaded = clean((payload.get("tool_input") or {}).get("skill"))
+            if loaded:
+                skill, desc = loaded, skill_description(skill_file(loaded, payload.get("cwd")))
         elif action == "turn-end":
             jobs = {}  # foreground commands are all over when a turn ends; sub-agents may run on
-            skill = typed_skill(payload.get("prompt"), payload.get("cwd")) or skill
+            loaded = typed_skill(payload.get("prompt"), payload.get("cwd"))
+            if loaded:
+                skill, desc = loaded, skill_description(skill_file(loaded, payload.get("cwd")))
         elif action == "reset":
-            jobs, subs, types, skill = {}, {}, {}, ""
+            jobs, subs, types, skill, desc = {}, {}, {}, "", ""
 
         jobs = {k: v for k, v in jobs.items() if now - v < STALE_JOB_MS}
         subs = {k: v for k, v in subs.items() if now - v < STALE_SUB_MS}
@@ -180,6 +262,7 @@ def main() -> None:
             # positional (empty for an untyped one) so Pixel HQ can tag intern i with type i
             "agent.thread_types": ",".join(types.get(k, "") for k in sorted(subs, key=subs.get)) if types else "",
             "agent.skill": skill,
+            "agent.skill_desc": desc,
         }
         if labels != last:
             try:
@@ -193,7 +276,7 @@ def main() -> None:
 
         fh.seek(0)
         fh.truncate()
-        fh.write(json.dumps({"jobs": jobs, "subs": subs, "types": types, "skill": skill, "last": last}))
+        fh.write(json.dumps({"jobs": jobs, "subs": subs, "types": types, "skill": skill, "skill_desc": desc, "last": last}))
 
 
 if __name__ == "__main__":

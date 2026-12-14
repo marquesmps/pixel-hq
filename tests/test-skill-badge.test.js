@@ -7,8 +7,8 @@ const test = require("node:test");
 const REPO = path.resolve(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(REPO, rel), "utf8");
 const src = read("mods/company-agents/skills.js");
-const { parseSkills, skillBase, resolveSkill, typeTag, clip } = new Function(
-  `${src.replace(/^export /gm, "")}\nreturn { parseSkills, skillBase, resolveSkill, typeTag, clip };`)();
+const { parseSkills, skillBase, resolveSkill, typeTag, clip, skillTip } = new Function(
+  `${src.replace(/^export /gm, "")}\nreturn { parseSkills, skillBase, resolveSkill, typeTag, clip, skillTip };`)();
 
 test("both mods carry the same skills.js", () => {
   assert.equal(read("mods/company-pane/skills.js"), src);
@@ -51,4 +51,13 @@ test("typeTag and clip shorten names for small spaces", () => {
   assert.equal(typeTag(""), "");
   assert.equal(clip("general-purpose", 11), "general-pu…");
   assert.equal(clip("short", 11), "short");
+});
+
+test("skillTip joins the full name, the persona and the description", () => {
+  const persona = { kind: "persona", skill: "team:helper", name: "Helper", role: "Assistant", short: "HE", color: "#cba6f7" };
+  assert.equal(skillTip(persona, "Helps with things."), "team:helper · Helper (Assistant) · Helps with things.");
+  assert.equal(skillTip({ ...persona, role: null }, ""), "team:helper · Helper");
+  assert.equal(skillTip({ kind: "plain", skill: "tool:lint", base: "lint" }, "  Lints code. "), "tool:lint · Lints code.");
+  assert.equal(skillTip({ kind: "plain", skill: "tool:lint", base: "lint" }, undefined), "tool:lint");
+  assert.equal(skillTip(null, "x"), "");
 });

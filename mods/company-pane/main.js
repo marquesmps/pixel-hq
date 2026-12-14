@@ -2,7 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, InputState, Input } from "gpui-base";
 import { panes, terminals, props, run, theme, home, layout, shared, setShared, appHome, readTextFile, writeTextFile } from "herdr";
 import { agentOf, duckMood, duckWidth, mood } from "./duck.js";
-import { resolveSkill, clip } from "./skills.js";
+import { resolveSkill, clip, skillTip } from "./skills.js";
 
 const MONO = "JetBrains Mono";
 
@@ -116,7 +116,9 @@ export default class CompanyPane extends View {
     const custom = (shared("pixel-hq.names") ?? {})[pane] ?? {};
     // The skill this pane's agent loaded (agent.skill, from claude-activity.py). A persona listed in
     // pixel-hq-skills.json (company-agents shares it) takes the name, role and colour; a manual rename still wins.
-    const sk = p.terminal ? resolveSkill(terminals().find((k) => k.address === p.terminal)?.labels?.["agent.skill"], shared("pixel-hq.skills") ?? {}) : null;
+    const labels = p.terminal ? terminals().find((k) => k.address === p.terminal)?.labels ?? {} : {};
+    const sk = resolveSkill(labels["agent.skill"], shared("pixel-hq.skills") ?? {});
+    const skTip = skillTip(sk, labels["agent.skill_desc"]);
     const persona = sk?.kind === "persona" ? sk : null;
     const role = custom.role ?? persona?.role ?? ROLE(p);
     const rc = persona?.color ?? "#89b4fa";
@@ -180,8 +182,8 @@ export default class CompanyPane extends View {
           .font_family(MONO).font_bold().text_size(9.5).text_color(persona ? rc : "#b4befe")
           .child(`${persona ? "◆ " : ""}${role.toUpperCase()}`), 120))
         .when(Boolean(persona) && !custom.name && Boolean(p.program?.name), el => el.child(div().id(`pv-${pane}`).flex_none()
-          .font_family(MONO).text_size(10.5).text_color(t.dim).tooltip(`Skill ${sk.skill}`).child(`via ${p.program.name}`))))
-      .when(sk?.kind === "plain", el => el.child(chip(`◆ ${clip(sk.base, 18)}`, t.dim ?? "#9a8f86", null, true).id(`ps-${pane}`).h(18).tooltip(`Skill ${sk.skill}`)))
+          .font_family(MONO).text_size(10.5).text_color(t.dim).tooltip(skTip).child(`via ${p.program.name}`))))
+      .when(sk?.kind === "plain", el => el.child(chip(`◆ ${clip(sk.base, 18)}`, t.dim ?? "#9a8f86", null, true).id(`ps-${pane}`).h(18).tooltip(skTip)))
       .when(Boolean(termId), el => el.child(termId))
       .child(div().flex_1().truncate().font_family(MONO).text_size(11).text_color(t.dim).child(folder(p.cwd)))
       .when(Boolean(status), el => el.child(status))

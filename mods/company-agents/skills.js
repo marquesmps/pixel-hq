@@ -34,6 +34,15 @@ export function resolveSkill(label, cfg) {
   return p ? { kind: "persona", skill, ...p } : { kind: "plain", skill, base };
 }
 
+// The hover text for a loaded skill: its full name, the persona (name and role) when it has one,
+// and the skill's own description (agent.skill_desc, from its SKILL.md) when the hook found one.
+export function skillTip(sk, desc) {
+  if (!sk) return "";
+  const who = sk.kind === "persona" ? `${sk.name}${sk.role ? ` (${sk.role})` : ""}` : "";
+  const d = String(desc ?? "").trim();
+  return [sk.skill, who, d].filter(Boolean).join(" · ");
+}
+
 // An intern's tag, from its sub-agent type (interns are too narrow for names):
 // `general-purpose` → `GP`, `quant-reviewer` → `QR`, `Explore` → `EX`.
 export function typeTag(type) {

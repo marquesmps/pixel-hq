@@ -24,6 +24,14 @@ The same skill can appear under several names (`product-owner:product-owner`, `a
 5. **`skills.js`** is copied in company-agents and company-pane (mods cannot import each other), like `duck.js`. A test keeps the two copies identical.
 6. **Interns show a 2-3 letter type tag** (`GP`, `QR`) with the full type on hover, because interns are about 15 px wide and full names would overlap.
 
+## Amendment (PHQ-002)
+
+7. **`agent.skill_desc`**: when the hook sets `agent.skill`, it also looks up that skill's `SKILL.md` and labels its frontmatter `description`, on one line and cut to 160 characters with `…`.
+   - Lookup order for a namespaced name (`plugin:skill`): the plugin's own `skills/<name>/` under `~/.claude/plugins/` first, matched on the folders above `skills/`, because plugin and skill folders often share a name. Then any other plugin's, newest first. Then the project's and the user's `.claude/skills/`.
+   - A name without a namespace checks the local folders first.
+   - Deleted plugins in `.trash` are skipped. A missing file or description removes the label.
+   - The text travels in the label, so a desk on another machine shows what its own hook found. The desk badge and the header's skill chip or "via …" text share one tooltip (`skillTip` in `skills.js`): full name · persona (name and role) · description.
+
 ## Consequences
 
 - Only Claude Code sets `agent.skill`. Other agents could write the same label later.

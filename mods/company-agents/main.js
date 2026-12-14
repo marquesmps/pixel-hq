@@ -13,7 +13,7 @@ import { snapshot, clashes, hire, agentTaskArgv } from "./crew.js";
 import { openFigures, find, box, narrow, toggleSidebar, leadPanes, title, RANK, kidStatus, sortOf, SECTION, SECTION_STATUS, activityAll, blockedSubAgents, dayKey, freshDay, duration, modelOf, vitalsTip, vitalsBars, progOf, CODEX_VITALS_PY, agyTranscriptVitals } from "./helpers.js";
 import { setupOpenCode, setupOpenCodeHp, setupHermes, announceHermes, setupClaude, setupAntigravity, setupCodex } from "./integrations.js";
 import { openHire, doHire } from "./hire.js";
-import { parseSkills, resolveSkill, clip, typeTag } from "./skills.js";
+import { parseSkills, resolveSkill, clip, typeTag, skillTip } from "./skills.js";
 import { sortMenu, needsYou, workloadView, workloadHeight, todayView, changelog } from "./dialogs.js";
 
 // The figure editor, as a dialog; `space` opens it on that space's pick.
@@ -1083,6 +1083,7 @@ export default class Agents extends View {
       // The loaded skill: a persona (listed in pixel-hq-skills.json) names and colours the desk; a manual rename still wins.
       const sk = resolveSkill(labelsOf.get(a.address)?.["agent.skill"], skillCfg);
       const persona = sk?.kind === "persona" ? sk : null;
+      const skTip = skillTip(sk, labelsOf.get(a.address)?.["agent.skill_desc"]);
       const text = (shared("pixel-hq.names") ?? {})[a.pane]?.name ?? persona?.name ?? more ?? a.space_name ?? label(a);
       // The desk's branch (its own worktree, ideally) and whether another desk is about to step on it.
       const branch = paneBy.get(a.pane)?.branch ?? null;
@@ -1134,7 +1135,7 @@ export default class Agents extends View {
           .loop("opacity", { from: 0.25, to: 1, period: 520, easing: "ease-in-out" })))
         // The loaded skill, pinned above the pet: the persona's short tag in its colour, else the skill's name in grey.
         .when(Boolean(sk), (el) => el.child(div().absolute().left(-kk(10)).w(petW + kk(20)).top(-kk(30)).flex().flex_col().items_center()
-          .child(div().h(Math.max(12, kk(14))).px(Math.max(3, kk(4))).flex().items_center().font_family(monoF).font_bold()
+          .child(div().id(`skill-badge-${a.address}`).h(Math.max(12, kk(14))).px(Math.max(3, kk(4))).flex().items_center().font_family(monoF).font_bold().tooltip(skTip)
             .text_size(Math.max(8, kk(10))).bg(persona ? persona.color : "#313244").text_color(persona ? "#11111b" : "#bac2de")
             .child(persona ? `◆ ${persona.short}` : `◆ ${clip(sk.base, 11)}`))
           .child(div().w(Math.max(1, kk(2))).h(kk(8)).bg(persona ? persona.color : "#585b70"))))

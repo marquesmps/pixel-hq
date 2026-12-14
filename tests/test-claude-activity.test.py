@@ -88,8 +88,43 @@ class Desk:
 
     @staticmethod
     def labels(line):
-        parts = line.split(" ")[2:]  # "label t1 k=v ..." (values here have no spaces)
-        return dict(p.split("=", 1) for p in parts)
+        # The fake hc logs its argv joined by spaces ("label t1 k=v ..."); a value may hold spaces,
+        # so split on " agent." instead.
+        parts = ("" + line.split(" ", 2)[2]).split(" agent.")
+        return dict(("agent." + p if not p.startswith("agent.") else p).split("=", 1) for p in parts)
+
+
+def write_skill(root, name, frontmatter):
+    os.makedirs(os.path.join(root, name), exist_ok=True)
+    with open(os.path.join(root, name, "SKILL.md"), "w") as f:
+        f.write("---\n" + frontmatter + "\n---\n\n# Body\n")
+
+
+def test_descriptions(tmp):
+    d = Desk(tmp)
+    plugins = os.path.join(d.home, ".claude", "plugins")
+    write_skill(os.path.join(plugins, "synced", "org", "helper~g2", "skills"), "helper",
+                'name: "helper"\ndescription: "Helps with \\"quoted\\" things. Use when asked."')
+    write_skill(os.path.join(plugins, "cache", "other", "skills"), "helper", "description: The wrong plugin's helper.")
+    write_skill(os.path.join(plugins, ".trash", "old", "helper", "skills"), "helper", "description: Deleted.")
+    write_skill(os.path.join(d.home, ".claude", "skills"), "folded", "description: >-\n  A long description\n  folded over lines." + " word" * 60)
+    write_skill(os.path.join(d.home, ".claude", "skills"), "bare", "name: bare")
+
+    l = d.run("skill-set", {"tool_input": {"skill": "helper:helper"}})
+    check(l and l.get("agent.skill_desc") == 'Helps with "quoted" things. Use when asked.',
+          "the namespaced plugin's SKILL.md description becomes agent.skill_desc")
+    l = d.run("turn-end", {"prompt": "/folded go", "cwd": tmp})
+    desc = (l or {}).get("agent.skill_desc", "")
+    check(desc.startswith("A long description folded over lines.") and len(desc) <= 160 and desc.endswith("…"),
+          "a folded description is joined on one line and cut to 160 chars with …")
+    l = d.run("skill-set", {"tool_input": {"skill": "bare"}})
+    check(l and l.get("agent.skill") == "bare" and l.get("agent.skill_desc") == "", "no description removes agent.skill_desc")
+    d.run("skill-set", {"tool_input": {"skill": "helper:helper"}})
+    l = d.run("skill-set", {"tool_input": {"skill": "built-in-only"}})
+    check(l and l.get("agent.skill_desc") == "", "a skill with no SKILL.md removes agent.skill_desc")
+    d.run("skill-set", {"tool_input": {"skill": "helper:helper"}})
+    l = d.run("reset", {})
+    check(l and l.get("agent.skill_desc") == "", "reset removes agent.skill_desc")
 
 
 def test_actions(tmp):
@@ -142,6 +177,8 @@ if __name__ == "__main__":
         test_install(t)
     with tempfile.TemporaryDirectory() as t:
         test_actions(t)
+    with tempfile.TemporaryDirectory() as t:
+        test_descriptions(t)
     if failures:
         print(f"{len(failures)} claude-activity test(s) failed.")
         sys.exit(1)
