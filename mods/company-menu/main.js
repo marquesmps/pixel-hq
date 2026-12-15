@@ -1,11 +1,13 @@
 // Context menus (Herdr's items). Opened as a popup with
 // props { tab: "pane" | "tab" | "space" | "global", target }.
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
-// a command "worktree" opens the worktree dialog instead.
+// a command "worktree" opens the worktree dialog instead; "move" lists the
+// other stations, and "move.to" moves the tab's or pane's terminals (move.js).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec, hc } from "herdr";
+import { stationOf, moveTargets, terminalsToMove, moveTerminals } from "./move.js";
 
 const notch = (c, [l, r, t, b]) => [
   div().absolute().left(l + 2).right(r + 2).top(t).bottom(b).bg(c),
@@ -44,7 +46,9 @@ function items(p, git) {
       const toProgram = term?.labels?.["herdr.right-click"] === "program";
       // A terminal shown outside a tab (a layout terminal block, a window) has
       // no pane to split, zoom or close: its pane is the block's id.
-      const inTab = panes().some((pane) => pane.pane === tg.pane);
+      const own = panes().find((pane) => pane.pane === tg.pane);
+      const inTab = Boolean(own);
+      const canMove = Boolean(term) && inTab && moveTargets(spaces(), stationOf(spaces(), own.tab)).length > 0;
       return [
         ...(inTab
           ? [
@@ -62,6 +66,7 @@ function items(p, git) {
             ]
           : []),
         ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }]] : []),
+        ...(canMove ? [["Move to station…", "move", { terminal: term.address, tab: own.tab }]] : []),
         ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
       ];
     }
@@ -69,6 +74,7 @@ function items(p, git) {
       return [
         ["Rename", "tab.rename", { id: tg.id }],
         ["New tab", "tab.new", { space: tg.space }],
+        ...(moveTargets(spaces(), spaces().find((s) => s.id === tg.space)).length ? [["Move to station…", "move", { tab: tg.id }]] : []),
         ["Close", "tab.close", { id: tg.id }],
       ];
     case "space":
@@ -90,7 +96,14 @@ function items(p, git) {
   }
 }
 
+// The station list shown after "Move to station…".
+function moveItems(what) {
+  const from = stationOf(spaces(), what.tab);
+  return moveTargets(spaces(), from).map((s) => [s.name, "move.to", { ...what, space: s.id }]);
+}
+
 function menuIcon(command, args) {
+  if (command === "move" || command === "move.to") return "mods/company-menu/panel-right.svg";
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
   return `mods/company-menu/${name}.svg`;
 }
@@ -154,6 +167,9 @@ export default class Menu extends View {
   init(_props, cx) {
     this.at = 0;
     this.git = null;
+    this.moving = null; // { what } after "Move to station…"
+    this.busy = false;
+    this.error = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
     const p = props();
@@ -166,17 +182,45 @@ export default class Menu extends View {
       });
   }
 
+  list() {
+    return this.moving ? moveItems(this.moving) : items(props(), this.git);
+  }
+
   choose(i, cx) {
-    const it = items(props(), this.git)[i];
-    if (!it) return;
+    const it = this.list()[i];
+    if (!it || this.busy) return;
+    if (it[1] === "move") {
+      this.moving = it[2];
+      this.at = 0;
+      this.error = null;
+      cx.notify();
+      return;
+    }
+    if (it[1] === "move.to") return this.move(it[2], cx);
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") openOverlay({ mod: "company-worktree", kind: "dialog", frame: "none", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else run(it[1], it[2]);
   }
 
+  move(what, cx) {
+    this.busy = true;
+    this.error = null;
+    cx.notify();
+    const addresses = terminalsToMove(panes(), what);
+    const paneOf = (t) => panes().find((p) => p.terminal === t) ?? null;
+    cx.spawn(async (cx) => {
+      const res = await moveTerminals(addresses, what.space, { run, hc, paneOf, sleep: (ms) => cx.sleep(ms) })
+        .catch((e) => ({ ok: false, terminal: addresses[0], error: String(e?.message ?? e) }));
+      this.busy = false;
+      if (res.ok) return closeOverlay(props()?.overlay);
+      this.error = `Could not move ${res.terminal}: ${res.error}`;
+      cx.notify();
+    });
+  }
+
   render(cx) {
     const t = theme();
-    const list = items(props(), this.git);
+    const list = this.list();
     return div().relative().w_full().children(box("#45475a", "#181825", "#11111b")).child(v_flex()
       .relative()
       .id("menu")
@@ -186,14 +230,21 @@ export default class Menu extends View {
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
+      .overflow_y_scroll()
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % list.length;
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
         else if (e.key === "enter") this.choose(this.at, cx);
-        else if (e.key === "escape") closeOverlay(props().overlay);
+        else if (e.key === "escape") {
+          if (this.moving && !this.busy) { this.moving = null; this.at = 0; this.error = null; }
+          else closeOverlay(props().overlay);
+        }
         else return;
         cx.notify();
       })
+      .when(Boolean(this.moving), (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.dim)
+        .child(this.busy ? "Moving…" : list.length ? "Move to station · Esc back" : "No other station on this computer")))
+      .when(Boolean(this.error), (el) => el.child(div().px(8).py(4).text_size(11).text_color("#f38ba8").child(this.error)))
       .children(
         list.map((it, i) =>
           v_flex()

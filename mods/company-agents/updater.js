@@ -75,6 +75,7 @@ const PIXEL_HQ_FILES = [
   "mods/company-menu/git-branch.svg",
   "mods/company-menu/main.js",
   "mods/company-menu/mod.json",
+  "mods/company-menu/move.js",
   "mods/company-menu/panel-bottom.svg",
   "mods/company-menu/panel-right.svg",
   "mods/company-menu/plus.svg",
