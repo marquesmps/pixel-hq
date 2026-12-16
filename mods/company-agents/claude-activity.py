@@ -11,6 +11,9 @@ runners and LEDs for shell commands and interns for sub-agents:
   agent.skill         the skill the session loaded last (Skill tool or a typed /skill),
                       until the session starts again, resumes, is cleared or ends
   agent.skill_desc    that skill's SKILL.md description, one line, at most DESC_MAX chars
+  agent.remote        "1" while the session has Remote Control on (Claude Code sets
+                      CLAUDE_CODE_BRIDGE_SESSION_ID for hooks then); read on every hook
+                      run, so it catches up at the next one; removed when the session ends
 
 Usage (from Claude Code hooks, JSON on stdin):
   claude-activity.py job-start | job-end | sub-start | sub-end | skill-set | turn-end | reset
@@ -251,6 +254,9 @@ def main() -> None:
         elif action == "reset":
             jobs, subs, types, skill, desc = {}, {}, {}, "", ""
 
+        # Remote Control: Claude Code sets this for hooks while a connection is active.
+        remote = bool(os.environ.get("CLAUDE_CODE_BRIDGE_SESSION_ID")) and payload.get("hook_event_name") != "SessionEnd"
+
         jobs = {k: v for k, v in jobs.items() if now - v < STALE_JOB_MS}
         subs = {k: v for k, v in subs.items() if now - v < STALE_SUB_MS}
         types = {k: v for k, v in types.items() if k in subs}
@@ -263,6 +269,7 @@ def main() -> None:
             "agent.thread_types": ",".join(types.get(k, "") for k in sorted(subs, key=subs.get)) if types else "",
             "agent.skill": skill,
             "agent.skill_desc": desc,
+            "agent.remote": "1" if remote else "",
         }
         if labels != last:
             try:

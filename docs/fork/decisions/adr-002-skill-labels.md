@@ -32,6 +32,13 @@ The same skill can appear under several names (`product-owner:product-owner`, `a
    - Deleted plugins in `.trash` are skipped. A missing file or description removes the label.
    - The text travels in the label, so a desk on another machine shows what its own hook found. The desk badge and the header's skill chip or "via …" text share one tooltip (`skillTip` in `skills.js`): full name · persona (name and role) · description.
 
+## Amendment (PHQ-004)
+
+8. **`agent.remote`**: `"1"` while the session has Remote Control on, empty otherwise.
+   - **Signal:** Claude Code documents no Remote Control field in the status line input or any hook payload, and no hook event for it turning on or off. It does set `CLAUDE_CODE_BRIDGE_SESSION_ID` in the environment of hooks while a Remote Control connection is active (Claude Code 2.1.199 and later). `claude-activity.py` reads it on **every** hook run, whatever the action, and sends the label only when it changes. `SessionEnd` always removes it.
+   - **Freshness:** the label follows at the next hook run (at least every prompt and every turn end). Turning Remote Control on or off while the agent is idle shows after the next prompt.
+   - **Drawing** (`remote.js`, placed by `main.js`): at desk scale 0.7 or more, a working or blocked pet holds a phone at its left side with three signal arcs going up-left, and an idle or done desk has the phone lying on the desk's left end. Smaller desks show an antenna on the left cubicle panel instead. The arcs light outward through easing (the loop API has no delay). The pet tooltip adds "Remote Control on".
+
 ## Consequences
 
 - Only Claude Code sets `agent.skill`. Other agents could write the same label later.

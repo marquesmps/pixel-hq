@@ -14,6 +14,7 @@ import { openFigures, find, box, narrow, toggleSidebar, leadPanes, title, RANK, 
 import { setupOpenCode, setupOpenCodeHp, setupHermes, announceHermes, setupClaude, setupAntigravity, setupCodex } from "./integrations.js";
 import { openHire, doHire } from "./hire.js";
 import { parseSkills, resolveSkill, clip, typeTag, skillTip } from "./skills.js";
+import { remoteOn, PHONE_MIN_SCALE, arcs, phoneHeld, phoneDown, antenna } from "./remote.js";
 import { sortMenu, needsYou, workloadView, workloadHeight, todayView, changelog } from "./dialogs.js";
 
 // The figure editor, as a dialog; `space` opens it on that space's pick.
@@ -1084,6 +1085,10 @@ export default class Agents extends View {
       const sk = resolveSkill(labelsOf.get(a.address)?.["agent.skill"], skillCfg);
       const persona = sk?.kind === "persona" ? sk : null;
       const skTip = skillTip(sk, labelsOf.get(a.address)?.["agent.skill_desc"]);
+      // Remote Control (PHQ-004): a phone in hand while working, on the desk otherwise; an antenna on small desks.
+      const remote = remoteOn(labelsOf.get(a.address));
+      const phoneSize = S >= PHONE_MIN_SCALE, ru = Math.max(2, kk(2)), au = Math.max(1, kk(2));
+      const holding = a.status === "working" || a.status === "blocked";
       const text = (shared("pixel-hq.names") ?? {})[a.pane]?.name ?? persona?.name ?? more ?? a.space_name ?? label(a);
       // The desk's branch (its own worktree, ideally) and whether another desk is about to step on it.
       const branch = paneBy.get(a.pane)?.branch ?? null;
@@ -1143,7 +1148,11 @@ export default class Agents extends View {
           .left(away ? dx : 0).top(away ? dy : 0)
           // Glide out and back, but not while it is being dragged, so it follows the pointer exactly.
           .when(this.drag?.addr !== a.address, (el) => el.transition("left", 800).transition("top", 800))
-          .child(figureFor(a.space_name, isNudged ? "done" : a.status, PET, unseen, speciesOf(progOf(a)), pace)))
+          .child(figureFor(a.space_name, isNudged ? "done" : a.status, PET, unseen, speciesOf(progOf(a)), pace))
+          .when(remote && phoneSize && holding, (el) => el
+            // Held up at the pet's left side (the working figure already has a laptop in front), arcs going up-left.
+            .child(phoneHeld(ru, `remote-phone-${a.address}`).left(-kk(7)).top(Math.round(PET * 0.4)))
+            .child(arcs(ru, true, `remote-arcs-${a.address}`).left(-kk(7) - 7 * ru).top(Math.round(PET * 0.4) - 7 * ru))))
         // Shipped: pixel confetti rains over the desk until someone looks at it.
         .when(a.status === "done", (el) => el.children([["#f9e2af", 0.10, 900], ["#f38ba8", 0.22, 1300], ["#a6e3a1", 0.34, 1000], ["#89b4fa", 0.46, 1500], ["#cba6f7", 0.58, 1100], ["#fab387", 0.70, 1400], ["#94e2d5", 0.82, 950]]
           .map(([c, fx0, p], j) => div().absolute().left(petW * fx0).top(-20).w(4).h(4).bg(c).loop("top", { from: -22 - (j % 3) * 6, to: PET * 0.55, period: p, easing: "linear" }))))
@@ -1154,6 +1163,10 @@ export default class Agents extends View {
         .child(div().absolute().left(-kk(3)).top(PET * 0.84 + kk(12)).w(petW + kk(6)).h(kk(10)).bg("#3b3f5a"))
         .child(div().absolute().left(ctr - kk(8)).top(PET * 0.84 + kk(15)).w(kk(16)).h(kk(3)).bg("#262a40"))
         .child(div().absolute().left(petW - kk(6)).top(PET * 0.84 - kk(4)).w(kk(7)).h(kk(4)).rounded(2).bg("#c9cee6"))
+        .when(remote && phoneSize && !holding, (el) => el
+          .child(phoneDown(ru, `remote-phone-${a.address}`).left(0).top(Math.round(PET * 0.84) - 2 * ru))
+          .child(arcs(ru, true, `remote-arcs-${a.address}`).left(-7 * ru).top(Math.round(PET * 0.84) - 10 * ru)))
+        .when(remote && !phoneSize, (el) => el.child(antenna(au, `remote-antenna-${a.address}`).left(-kk(9)).top(Math.round(PET * 0.34) - 14 * au)))
         // A server rack on the right cubicle panel: one blinking LED per shell job, amber once it has run over a minute.
         .when(act.jobs > 0, (el) => {
           const rackTop = PET * 0.3, rackH = PET * 0.66, fit = Math.max(1, Math.floor((rackH - kk(4)) / kk(5)));
@@ -1277,7 +1290,7 @@ export default class Agents extends View {
         })
         .on_mouse_up("left", (_e, cx) => endDrag(cx))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openFigures(a.space_name); })
-        .tooltip(`${a.program?.name ?? ""}${sk ? ` · skill ${sk.skill}` : ""} · ${isUrge ? `idle for ${duration(waited)} · click to focus` : isSnooze ? `snoozing (${duration(waited)}) · click to focus` : a.status} · ${text}${allSpaces && a.space_name && text !== a.space_name ? ` [${a.space_name}]` : ""}${branch ? ` · ${branch}` : ""}${clTip ? ` · ${clTip}` : ""}${ctx ? ` · ${vitalsTip(ctx)}` : ""}${act.interns.length ? ` · ${act.interns.length} sub-agent${act.interns.length > 1 ? "s" : ""}` : ""}${act.jobs ? ` · ${act.jobs} shell job${act.jobs > 1 ? "s" : ""}${act.long ? ` (${act.long} over a minute)` : ""}` : ""} · drag to move`)
+        .tooltip(`${a.program?.name ?? ""}${sk ? ` · skill ${sk.skill}` : ""}${remote ? " · Remote Control on" : ""} · ${isUrge ? `idle for ${duration(waited)} · click to focus` : isSnooze ? `snoozing (${duration(waited)}) · click to focus` : a.status} · ${text}${allSpaces && a.space_name && text !== a.space_name ? ` [${a.space_name}]` : ""}${branch ? ` · ${branch}` : ""}${clTip ? ` · ${clTip}` : ""}${ctx ? ` · ${vitalsTip(ctx)}` : ""}${act.interns.length ? ` · ${act.interns.length} sub-agent${act.interns.length > 1 ? "s" : ""}` : ""}${act.jobs ? ` · ${act.jobs} shell job${act.jobs > 1 ? "s" : ""}${act.long ? ` (${act.long} over a minute)` : ""}` : ""} · drag to move`)
         .child(seat)
         .child(div().mt(6).max_w(Math.max(petW + 22, cellW - 4)).px(5).h(15).flex().items_center()
           .bg(this.hint?.addr === a.address ? "#cba6f7" : cl ? (cl.kind === "file" ? "#ff5370" : "#f9b84a") : a.focused || (q && hitOf(a)) ? "#f9e2af" : hot ? "#f38ba8" : isUrge ? "#fab387" : isSnooze ? "#45475a" : persona ? persona.color : "#0f111acc")

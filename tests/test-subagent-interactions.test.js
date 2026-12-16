@@ -103,6 +103,7 @@ function makeHarness(initial = {}) {
   const duckSrc = stripModule(read("mods/company-agents/duck.js"));
   const helpersSrc = stripModule(read("mods/company-agents/helpers.js"));
   const skillsSrc = stripModule(read("mods/company-agents/skills.js"));
+  const remoteSrc = stripModule(read("mods/company-agents/remote.js"));
   const dialogsSrc = stripModule(read("mods/company-agents/dialogs.js"));
   const mainSrc = stripModule(read("mods/company-agents/main.js"));
   const statusSrc = stripModule(read("mods/company-status/main.js"));
@@ -195,8 +196,9 @@ function makeHarness(initial = {}) {
   const duck = new Function(...keys, `${duckSrc}\nreturn { agentOf, speciesOf, duckWidth, duckMood, mood, DUCK_CENTER, IDLE_SNOOZE, IDLE_URGE };`)(...vals);
   const helpers = new Function(...keys, "speciesOf", "mood", `${helpersSrc}\nreturn { openFigures, find, box, narrow, toggleSidebar, leadPanes, title, RANK, kidStatus, ancestorAgentOf, blockedSubAgents, sortOf, SECTION, SECTION_STATUS, activityAll, dayKey, freshDay, duration, modelOf, vitalsTip, vitalsBars, progOf, CODEX_VITALS_PY, agyTranscriptVitals };`)(...vals, duck.speciesOf, duck.mood);
   const skills = new Function(`${skillsSrc}\nreturn { parseSkills, skillBase, resolveSkill, typeTag, clip, skillTip };`)();
+  const remote = new Function("div", `${remoteSrc}\nreturn { remoteOn, PHONE_MIN_SCALE, arcs, phoneHeld, phoneDown, antenna, SIGNAL };`)(env.div);
   const dialogs = new Function(...keys, ...Object.keys(duck), ...Object.keys(helpers), `${dialogsSrc}\nreturn { sortMenu, needsYou, workloadRows, workloadHeight, workloadView, todayView, changelog };`)(...vals, ...Object.values(duck), ...Object.values(helpers));
-  const Agents = new Function(...keys, ...Object.keys(duck), ...Object.keys(helpers), ...Object.keys(dialogs), ...Object.keys(skills), `${mainSrc}\nreturn __default__;`)(...vals, ...Object.values(duck), ...Object.values(helpers), ...Object.values(dialogs), ...Object.values(skills));
+  const Agents = new Function(...keys, ...Object.keys(duck), ...Object.keys(helpers), ...Object.keys(dialogs), ...Object.keys(skills), ...Object.keys(remote), `${mainSrc}\nreturn __default__;`)(...vals, ...Object.values(duck), ...Object.values(helpers), ...Object.values(dialogs), ...Object.values(skills), ...Object.values(remote));
   const WorkspaceStatus = new Function(...keys, `${statusSrc}\nreturn __default__;`)(...vals);
 
   return { state, duck, helpers, dialogs, skills, Agents, WorkspaceStatus };
@@ -486,4 +488,36 @@ test("desks show the loaded skill: persona badge, name and nameplate colour; pla
   assert.equal(byId(tree, "skill-badge-t2").attrs.tooltip, "dumb-down:dumb-down", "a plain skill without a description shows its full name");
   assert.ok(texts(desk2).includes("◆ dumb-down"), "a plain skill shows its name in a grey badge");
   assert.ok(!texts(desk2).some((s) => String(s).startsWith("Product Owner")), "a plain skill does not rename the desk");
+});
+
+test("Remote Control: a phone in hand while working, on the desk when idle, an antenna on small desks, nothing without the label", () => {
+  const claude = { key: "claude", name: "Claude Code" };
+  const desk = (address, status, remoteLabel) => ({
+    agent: { address, pane: `p-${address}`, space: "sp1", space_name: "alpha", tab: `tab-${address}`, status, seq: Number(address.slice(1)), pinned: false, focused: false, program: claude },
+    terminal: { address, state: "live", status, program: claude, labels: remoteLabel ? { "agent.remote": "1" } : {} },
+    pane: { pane: `p-${address}`, terminal: address, tab: `tab-${address}`, title: address, program: claude },
+  });
+  const render = (desks, size) => {
+    const { Agents } = makeHarness({ agents: desks.map((d) => d.agent), terminals: desks.map((d) => d.terminal), panes: desks.map((d) => d.pane), shared: {}, props: {} });
+    const view = new Agents();
+    const cx = { notify() {}, spawn() {}, timer: { every() {} } };
+    view.init({}, cx);
+    view.size = size;
+    return view.render(cx);
+  };
+
+  const big = render([desk("t1", "working", true), desk("t2", "idle", true), desk("t3", "working", false)], { width: 420, height: 640 });
+  assert.ok(byId(big, "remote-phone-t1") && byId(big, "remote-arcs-t1"), "working with Remote Control: phone and arcs");
+  assert.ok(byId(byId(big, "walker-t1"), "remote-phone-t1"), "the held phone moves with the pet");
+  assert.ok(byId(big, "remote-phone-t2") && !byId(byId(big, "walker-t2"), "remote-phone-t2"), "idle: the phone lies on the desk");
+  assert.ok(String(byId(big, "pet-t1").attrs.tooltip).includes("Remote Control on"), "the desk tooltip says Remote Control is on");
+  assert.ok(!byId(big, "remote-phone-t3") && !byId(big, "remote-arcs-t3") && !byId(big, "remote-antenna-t3"), "no label: nothing drawn");
+  assert.ok(!String(byId(big, "pet-t3").attrs.tooltip).includes("Remote"), "no label: tooltip unchanged");
+  assert.ok(!byId(big, "remote-antenna-t1"), "a big desk has no antenna");
+
+  // Many desks in a small office shrink every desk below the phone size.
+  const many = Array.from({ length: 30 }, (_, i) => desk(`t${i + 1}`, "working", i === 0));
+  const small = render(many, { width: 420, height: 640 });
+  assert.ok(byId(small, "remote-antenna-t1"), "small desk: the antenna");
+  assert.ok(!byId(small, "remote-phone-t1"), "small desk: no phone");
 });

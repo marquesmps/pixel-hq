@@ -71,6 +71,7 @@ class Desk:
         os.makedirs(self.home)
         self.env = {**os.environ, "HOME": self.home, "HC_TERMINAL_ID": "t1",
                     "XDG_RUNTIME_DIR": os.path.join(tmp, "run"), "PATH": bin_dir + os.pathsep + os.environ["PATH"]}
+        self.env.pop("CLAUDE_CODE_BRIDGE_SESSION_ID", None)  # a test run from a Remote Control session
 
     def calls(self):
         return open(self.log).read().splitlines() if os.path.exists(self.log) else []
@@ -171,8 +172,36 @@ def test_actions(tmp):
     check(l is None, "an unsafe skill name is ignored")
 
 
+def test_remote(tmp):
+    d = Desk(tmp)
+    l = d.run("turn-end", {"prompt": "hi"})
+    check(l and l.get("agent.remote") == "", "no Remote Control: agent.remote is empty")
+
+    d.env["CLAUDE_CODE_BRIDGE_SESSION_ID"] = "session_test"
+    l = d.run("turn-end", {"prompt": "hi again"})
+    check(l and l.get("agent.remote") == "1", "Remote Control on: any hook run sets agent.remote=1")
+    l = d.run("job-start", {"tool_use_id": "x1"})
+    check(l and l.get("agent.remote") == "1" and l.get("agent.jobs") == "1", "it stays on through other actions")
+    l = d.run("job-end", {"tool_use_id": "x1"})
+    l = d.run("turn-end", {"prompt": "same again"})
+    check(l is None, "nothing changed: no label is sent")
+
+    l = d.run("reset", {"hook_event_name": "SessionStart", "source": "resume"})
+    check(l is None or l.get("agent.remote") == "1", "a resume with Remote Control on keeps agent.remote")
+    l = d.run("reset", {"hook_event_name": "SessionEnd"})
+    check(l and l.get("agent.remote") == "", "the session ending removes agent.remote")
+
+    l = d.run("turn-end", {"prompt": "back"})
+    check(l and l.get("agent.remote") == "1", "back on at the next hook run")
+    del d.env["CLAUDE_CODE_BRIDGE_SESSION_ID"]
+    l = d.run("turn-end", {"prompt": "off now"})
+    check(l and l.get("agent.remote") == "", "Remote Control off: the next hook run removes agent.remote")
+
+
 if __name__ == "__main__":
     print("=== claude-activity.py ===")
+    with tempfile.TemporaryDirectory() as t:
+        test_remote(t)
     with tempfile.TemporaryDirectory() as t:
         test_install(t)
     with tempfile.TemporaryDirectory() as t:

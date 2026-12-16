@@ -46,6 +46,7 @@ const PIXEL_HQ_FILES = [
   "mods/company-agents/scene.js",
   "mods/company-agents/session-history.py",
   "mods/company-agents/skills.js",
+  "mods/company-agents/remote.js",
   "mods/company-agents/sparkles.svg",
   "mods/company-agents/updater.js",
   "mods/company-agents/x.svg",
